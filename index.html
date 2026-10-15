@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>รายงานสรุปสถิติด้านการจราจรและความปลอดภัย</title>
+  
+  <link rel="stylesheet" href="shared-page.css">
+  <link rel="stylesheet" href="style.css">
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+</head>
+<body>
+  <div class="no-print toolbar">
+    <label for="monthPicker">เลือกเดือนที่ต้องการดึงข้อมูล: </label>
+    <input type="month" id="monthPicker" onchange="updateReport()" style="font-family: 'Sarabun'; font-size: 15px; padding: 5px 10px; border-radius: 4px; border: 1px solid #ccc; cursor: pointer;">
+    <button onclick="window.print()" class="print-btn">🖨️ พิมพ์ / บันทึกเป็น PDF</button>
+  </div>
+
+  <!-- ================= แผ่นที่ 1 ================= -->
+  <div class="page">
+    
+    <!-- ส่วนหัวเอกสาร (ข้อความอยู่ฝั่งขวาสุด ทุกบรรทัดชิดขอบขวา, โลโก้กลางชิดขอบบน) -->
+    <table style="width: 100%; border-collapse: collapse; border: none; margin-bottom: 25px; margin-top: 0;">
+      <tr>
+        <!-- คอลัมน์ซ้าย (เว้นว่างเพื่อรักษาสมดุลให้โลโก้อยู่ตรงกลาง) -->
+        <td style="width: 35%; border: none;"></td>
+        
+        <!-- คอลัมน์กลาง (โลโก้ขนาด 2.5cm อยู่ตรงกลางชิดขอบบน) -->
+        <td style="width: 30%; text-align: center; border: none; vertical-align: top;">
+          <img src="logo-MU.png" alt="โลโก้มหาวิทยาลัยมหิดล" style="width: 2.5cm; height: auto;">
+        </td>
+        
+        <!-- คอลัมน์ขวา (ข้อความอยู่ฝั่งขวาสุด ชิดขอบกระดาษ ทุกบรรทัดจัดชิดขวา) -->
+        <td style="width: 35%; border: none; vertical-align: top; padding-right: 0;">
+          <div style="text-align: right; font-size: 16pt; line-height: 1.15; white-space: nowrap;">
+            <br><br> <!-- เคาะลง 2 บรรทัด -->
+            งานจราจรและความปลอดภัย<br>
+            กองกายภาพและสิ่งแวดล้อม<br>
+            สำนักงานอธิการบดี มหาวิทยาลัยมหิดล<br>
+            โทร 02-441-4400 ต่อ 1253
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <!-- ส่วนข้อมูลเอกสาร -->
+    <table style="width: 100%; border: none; font-size: 16pt; margin-bottom: 25px; line-height: 1.5; border-collapse: collapse;">
+      <tr>
+        <td style="width: 2cm; vertical-align: top; border: none; padding: 2px 0;">ที่</td>
+        <td style="vertical-align: top; border: none; padding: 2px 0;"></td>
+      </tr>
+      <tr>
+        <td style="vertical-align: top; border: none; padding: 2px 0;">วันที่</td>
+        <!-- เว้นว่างวันที่ไว้ตามที่ต้องการ -->
+        <td style="vertical-align: top; border: none; padding: 2px 0;"></td>
+      </tr>
+      <tr>
+        <td style="vertical-align: top; border: none; padding: 2px 0;">เรื่อง</td>
+        <td style="vertical-align: top; border: none; padding: 2px 0;">
+          รายงานสรุปสถิติด้านการจราจรและความปลอดภัย ประจำเดือน <span id="subjectMonthText"></span>
+        </td>
+      </tr>
+      <tr>
+        <td style="vertical-align: top; border: none; padding: 2px 0;">เรียน</td>
+        <td style="vertical-align: top; border: none; padding: 2px 0;">ผู้อำนวยการกองกายภาพและสิ่งแวดล้อม</td>
+      </tr>
+    </table>
+
+    <!-- ส่วนย่อหน้าเนื้อหา -->
+    <div class="indent-para">
+      ตามที่ งานจราจรและความปลอดภัย ได้รับมอบหมายให้ดำเนินการกำกับดูแล อำนวยความสะดวกด้านการจราจร รักษาความปลอดภัย รวมถึงรวบรวมข้อมูลสถิติการเกิดอุบัติเหตุและการฝ่าฝืนกฎระเบียบภายในพื้นที่ มหาวิทยาลัยมหิดล นั้น
+    </div>
+    <div class="indent-para">
+      ในการนี้ งานจราจรและความปลอดภัย ได้ดำเนินการรวบรวมและวิเคราะห์ข้อมูลเพื่อจัดทำรายงานสรุปสถิติด้านการจราจรและความปลอดภัย <span id="monthText">ประจำเดือน......................</span> เสร็จสิ้นเป็นที่เรียบร้อยแล้ว จึงขอสรุปผลการดำเนินงานและสถิติที่สำคัญ ตามรายละเอียด ดังนี้
+    </div>
+
+    <!-- ส่วนที่ 1 -->
+    <div class="section-title"><b>ส่วนที่ 1 : การจัดการจราจร</b></div>
+    
+    <!-- ตาราง 1.1 -->
+    <div class="sub-title">1.1 รายงานจำนวนรถเข้ามหาวิทยาลัย</div>
+    <table class="doc-table">
+      <thead>
+        <tr>
+          <th style="width: 25%;">ประตู</th>
+          <th>1</th>
+          <th>3</th>
+          <th>4</th>
+          <th>5</th>
+          <th>6</th>
+          <th><b>รวม</b></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="text-align: left;">รถยนต์</td>
+          <td id="car-1"></td><td id="car-3"></td><td id="car-4"></td><td id="car-5"></td><td id="car-6"></td><td id="car-total" style="font-weight: bold;"></td>
+        </tr>
+        <tr>
+          <td style="text-align: left;">รถจักรยานยนต์</td>
+          <td id="moto-1"></td><td id="moto-3"></td><td id="moto-4"></td><td id="moto-5"></td><td id="moto-6"></td><td id="moto-total" style="font-weight: bold;"></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- ตาราง 1.2 -->
+    <div class="sub-title">1.2 รายงานจำนวนผู้ไม่สวมหมวกนิรภัยเข้าพื้นที่มหาวิทยาลัย</div>
+    <table class="doc-table">
+      <thead>
+        <tr>
+          <th style="width: 25%;">ประตู</th>
+          <th>1</th>
+          <th>3</th>
+          <th>4</th>
+          <th>5</th>
+          <th>6</th>
+          <th><b>รวม</b></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="text-align: left;">ผู้ไม่สวมหมวกนิรภัย</td>
+          <td id="nohelm-1"></td><td id="nohelm-3"></td><td id="nohelm-4"></td><td id="nohelm-5"></td><td id="nohelm-6"></td><td id="nohelm-total" style="font-weight: bold;"></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- ตาราง 1.3 -->
+    <div class="sub-title">1.3 รายงานจำนวนผู้ถูกบังคับล้อต่อเดือน</div>
+    <table class="doc-table">
+      <thead>
+        <tr>
+          <th style="width: 70%;">เหตุการณ์</th>
+          <th style="width: 30%;">จำนวนครั้ง</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="text-align: left;">บังคับล้อ</td>
+          <td id="wheel-clamp-total"></td>
+        </tr>
+      </tbody>
+    </table>
+
+    
+    
+    <!-- ส่วนที่ 2 -->
+    <div class="section-title"><b>ส่วนที่ 2 : การจัดการด้านความปลอดภัย</b></div>
+    
+    <!-- ตาราง 2.1 -->
+    <div class="sub-title">2.1 รายงานการจัดการเหตุด้านความปลอดภัย</div>
+    <table class="doc-table">
+      <thead>
+        <tr>
+          <th style="width: 70%;">เหตุการณ์</th>
+          <th style="width: 30%;">จำนวน</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="text-align: left;">อุบัติเหตุทั่วไป</td>
+          <td id="inc-general"></td> <!-- 🌟 เพิ่ม id -->
+        </tr>
+        <tr>
+          <td style="text-align: left;">อุบัติเหตุจากการทำงาน</td>
+          <td id="inc-work"></td> <!-- 🌟 เพิ่ม id -->
+        </tr>
+        <tr>
+          <td style="text-align: left;">อุบัติเหตุจากยานพาหนะ</td>
+          <td id="inc-vehicle"></td> <!-- 🌟 เพิ่ม id -->
+        </tr>
+        <tr>
+          <td style="text-align: left;">เหตุเจ็บป่วย รับ-ส่งผู้ป่วยทั่วไป</td>
+          <td id="inc-medical"></td> <!-- 🌟 เพิ่ม id -->
+        </tr>
+        <tr>
+          <td style="text-align: left;">รับแจ้งของหาย</td>
+          <td id="inc-lost"></td> <!-- 🌟 เพิ่ม id -->
+        </tr>
+        <tr>
+          <td style="text-align: left;">รับแจ้งเก็บของได้</td>
+          <td id="inc-found"></td> <!-- 🌟 เพิ่ม id -->
+        </tr>
+        <tr>
+          <td style="text-align: left;">ติดต่อรับของคืน</td>
+          <td id="inc-return"></td> <!-- 🌟 เพิ่ม id -->
+        </tr>
+      </tbody>
+    </table>
+
+
+    <!-- ตาราง 2.2 -->
+    <div class="sub-title">2.2 การติดตาม ตรวจสอบอุปกรณ์ และยานพาหนะ</div>
+    <table class="doc-table">
+      <thead>
+        <tr>
+          <th style="width: 70%;">รายละเอียด</th>
+          <th style="width: 30%;">สภาพความพร้อมใช้งาน</th>
+        </tr>
+      </thead>
+      <tbody>
+        
+        
+        
+        <!-- 🌟 ใส่ ID เข้าไปที่ <td> ช่องขวา -->
+        <tr><td style="text-align: left; padding-left: 20px;">รถกอล์ฟ EVT 8 ที่นั่ง</td><td id="status-golf8"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">รถกอล์ฟ EVT พยาบาล</td><td id="status-golfmed"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">รถจักรยานยนต์สายตรวจ คันที่ 1</td><td id="status-moto1"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">รถจักรยานยนต์สายตรวจ คันที่ 2</td><td id="status-moto2"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">รถจักรยานยนต์สายตรวจ คันที่ 3</td><td id="status-moto3"></td></tr>
+
+        <!-- อุปกรณ์จราจร -->
+        
+        <tr><td style="text-align: left; padding-left: 20px;">ไฟฉุกเฉิน (ไฟสามเหลี่ยมหยุดตรวจ)</td><td id="eq-light"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">ที่ล็อคล้อ</td><td id="eq-wheel"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">วิทยุสื่อสาร</td><td id="eq-radio"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">แผง</td><td id="eq-barrier"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">กรวยยาง</td><td id="eq-cone"></td></tr>
+        
+
+        <tr><td style="text-align: left; padding-left: 20px;">ถังดับเพลิง</td><td id="status-fire-ext"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">กระบองไฟ</td><td id="eq-baton"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">ชุดปฐมพยาบาล</td><td id="eq-firstaid"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">เครื่อง AED</td><td id="eq-aed"></td></tr>
+        <tr><td style="text-align: left; padding-left: 20px;">บอร์ดหรือเปลพยาบาล</td><td id="eq-board"></td></tr>
+      </tbody>
+    </table>
+
+    <br>
+
+    <!-- ตาราง 2.3 -->
+    <div class="sub-title">2.3 จำนวนผู้ขอรับบริการดูกล้องCCTV</div>
+    <table class="doc-table">
+      <thead>
+        <tr>
+          <th style="width: 40%;">จำนวนผู้ขอรับบริการดู<br>กล้อง(จำนวนเคส)</th>
+          <th style="width: 30%;">พบภาพ (เคส)</th>
+          <th style="width: 30%;">ไม่พบภาพ (เคส)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td id="cctv-total"></td>
+          <td id="cctv-found"></td>
+          <td id="cctv-notfound"></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <br>
+
+    <!-- ส่วนท้ายเอกสาร -->
+    <div style="margin-left: 2.5cm; font-size: 16pt;">
+      จึงเรียนมาเพื่อโปรดทราบ
+    </div>
+
+    <div style="float: right; text-align: center; margin-right: 1cm; margin-top: 1.5cm; font-size: 16pt; line-height: 1.5;">
+      (นายยุทธภูมิ ญานุเพิ่ม)<br>
+      หัวหน้างานจราจรและความปลอดภัย
+    </div>
+    <div style="clear: both;"></div>
+  <div class="doc-footer">
+    รหัสเอกสาร (Doc. No.): OPPE-01-F-11-01 | ฉบับที่ (Rev. No.): 00 | วันที่บังคับใช้ (Effective Date): 01/20/2026 | <span class="page-number"></span>
+  </div>
+
+  </div> <!-- สิ้นสุดแผ่นที่ 1 -->
+
+  
+
+  <script src="config.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>

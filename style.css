@@ -1,0 +1,122 @@
+/* style.css */
+.toolbar {
+  background: white;
+  padding: 15px 20px;
+  border-radius: 8px;
+  max-width: 210mm;
+  margin: 0 auto 20px auto;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+}
+
+.toolbar h3 { margin-top: 0; }
+
+.print-btn {
+  background-color: #4CAF50; 
+  color: white; 
+  border: none; 
+  padding: 10px 15px;
+  border-radius: 4px; 
+  cursor: pointer; 
+  font-family: 'TH Sarabun New', 'Sarabun', sans-serif; 
+  font-size: 16pt; 
+  margin-left: 10px;
+}
+.print-btn:hover { background-color: #45a049; }
+
+/* จัดการ Header และ Meta Data ของเอกสารใหม่ */
+.right-header {
+  font-weight: normal; 
+  line-height: 1.1 !important; 
+}
+.doc-meta {
+  margin-top: 15px;
+  margin-bottom: 25px;
+  line-height: 1.5;
+}
+.doc-meta div {
+  margin-bottom: 5px;
+}
+
+/* ระยะย่อหน้าเนื้อหา */
+.indent-para {
+  text-indent: 2.5cm;
+  text-align: justify;
+  margin-bottom: 15px;
+  line-height: 1.5;
+}
+
+/* หัวข้อและตารางแบบใหม่ */
+.section-title {
+  margin-top: 30px;
+  margin-bottom: 15px;
+  font-size: 16pt;
+}
+.sub-title {
+  margin-bottom: 5px;
+}
+table.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 25px;
+  text-align: center;
+}
+table.doc-table th, table.doc-table td {
+  border: 1px solid #000;
+  padding: 6px 8px !important;
+  line-height: 1.25 !important;
+  vertical-align: middle;
+}
+table.doc-table th {
+  background-color: #f9f9f9;
+}
+table.doc-table tbody tr:hover td {
+  background-color: #fce4e4; 
+}
+
+/* ซ่อน Footer แบบเดิม (แสดงเฉพาะบนหน้าเว็บ ไม่แสดงตอนปริ้นท์) */
+.doc-footer {
+    width: 100%;
+    text-align: right;
+    font-size: 14pt !important;
+    color: #333;
+    padding: 0;
+}
+
+/* สำหรับพิมพ์ */
+@media print {
+  table.doc-table th, table.doc-table td {
+    padding: 3px 5px !important;
+  }
+  
+  /* ซ่อน Footer เก่าตอนสั่งพิมพ์ เพราะเราจะใช้ของ @page แทน */
+  .doc-footer {
+      display: none !important;
+  }
+
+  /* ตั้งค่าการพิมพ์ และสร้าง Footer รันเลขหน้าอัตโนมัติ */
+  @page {
+      margin: 1.5cm 2cm 2cm 3cm; 
+      
+      /* สร้าง Footer ที่มุมล่างขวา พร้อมใส่เลขหน้า (page) */
+      @bottom-right {
+          content: "รหัสเอกสาร (Doc. No.): OPPE-01-F-11-01 | ฉบับที่ (Rev. No.): 00 | วันที่บังคับใช้ (Effective Date): 01/20/2026 | " counter(page);
+          font-family: 'TH Sarabun New', 'Sarabun', sans-serif;
+          font-size: 12pt; /* ปรับขนาดฟอนต์ของ Footer ให้พอดีกระดาษ */
+          color: #333;
+      }
+  }
+
+  /* ดันบรรทัดสุดท้ายของเนื้อหา ให้มีระยะห่าง 2 ซม. */
+  body > .page {
+      border-bottom: 2cm solid transparent !important;
+      box-sizing: border-box !important;
+  }
+  
+  table.doc-table {
+      page-break-inside: auto;
+  }
+  table.doc-table tr {
+      page-break-inside: avoid;
+      page-break-after: auto;
+  }
+}
