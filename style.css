@@ -99,7 +99,7 @@ table.doc-table tbody tr:hover td {
       
       /* สร้าง Footer ที่มุมล่างขวา พร้อมใส่เลขหน้า (page) */
       @bottom-right {
-          content: "รหัสเอกสาร (Doc. No.): OPPE-01-F-11-01 | ฉบับที่ (Rev. No.): 00 | วันที่บังคับใช้ (Effective Date): 01/20/2026 | " counter(page);
+          content: "รหัสเอกสาร (Doc. No.): OPPE-01-F-11-01 | ฉบับที่ (Rev. No.): 00 | วันที่บังคับใช้ (Effective Date): 01/11/2026 | " counter(page);
           font-family: 'TH Sarabun New', 'Sarabun', sans-serif;
           font-size: 12pt; /* ปรับขนาดฟอนต์ของ Footer ให้พอดีกระดาษ */
           color: #333;
