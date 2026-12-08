@@ -82,9 +82,76 @@ function getMonthYearThai(dateObj) {
   return `${months[dateObj.month - 1]} ${dateObj.year + 543}`;
 }
 
+const reportSources = {
+  traffic: { label:'จำนวนรถและหมวกนิรภัย', ids:['car','moto','nohelm'].flatMap(p => [1,3,4,5,6,'total'].map(n => p+'-'+n)) },
+  incident:{ label:'รายงานเหตุ', ids:['wheel-clamp-total','inc-general','inc-work','inc-vehicle','inc-medical'] },
+  lost:{ label:'ของหายและของที่พบ', ids:['inc-lost','inc-found','inc-return'] },
+  cctv:{ label:'CCTV', ids:['cctv-total','cctv-found','cctv-notfound'] },
+  vehicle:{ label:'ยานพาหนะและอุปกรณ์', ids:[] },
+  fire:{ label:'ถังดับเพลิง', ids:['status-fire-ext'] }
+};
+let reportRun = null;
+function reportCells(ids, text) {
+  ids.forEach(id => { const cell = document.getElementById(id); if (cell) { cell.innerText = text; cell.title = ''; } });
+}
+function showReportProgress() {
+  const run = reportRun, btn = document.getElementById('report-print'), msg = document.getElementById('report-load-status');
+  const key = document.getElementById('monthPicker').value;
+  const ready = !!run && run.key === key && Object.values(run.state).every(v => v === 'ok');
+  if (btn) btn.disabled = !ready;
+  document.body.classList.toggle('report-incomplete', !ready);
+  if (msg) {
+    if (!run || run.key !== key) msg.textContent = 'กรุณาเลือกเดือน';
+    else {
+      const failed = Object.keys(run.state).filter(k => run.state[k] === 'error').map(k => reportSources[k].label);
+      const waiting = Object.values(run.state).includes('pending');
+      msg.textContent = failed.length ? 'โหลดไม่สำเร็จ: ' + failed.join(', ') + ' กรุณาโหลดใหม่ก่อนพิมพ์' :
+        waiting ? 'กำลังโหลดข้อมูลของเดือนที่เลือก…' : 'ข้อมูลพร้อมพิมพ์';
+    }
+  }
+  return ready;
+}
+function printMonthlyReport() {
+  if (showReportProgress()) window.print();
+}
+function reportPending(run,key) {
+  return !!run && run === reportRun && run.key === document.getElementById('monthPicker').value && run.state[key] === 'pending';
+}
+function finishReportSource(run,key,ok) {
+  if (!reportPending(run,key)) return;
+  run.state[key] = ok ? 'ok' : 'error';
+  if (!ok) {
+    reportCells(key === 'vehicle' ? OPPE11_VEHICLE_IDS : reportSources[key].ids, 'โหลดข้อมูลไม่ได้');
+    if(key === 'cctv') renderCCTVCounts(['—','—','—'],'โหลดสรุป CCTV ไม่สำเร็จ กรุณาลองใหม่ก่อนใช้รายงาน');
+  }
+  if (!Object.values(run.state).includes('pending')) clearTimeout(run.timeout);
+  showReportProgress();
+}
+function reportLegacyCsv(run, key, url, minWidth, render) {
+  function fail() { finishReportSource(run,key,false); }
+  try { Papa.parse(url, {download:true, header:false, error:fail,
+    complete(results) {
+      if (!reportPending(run,key)) return;
+      try {
+        if (results?.meta?.aborted || results?.errors?.length || !Array.isArray(results?.data?.[0]) ||
+            results.data[0].length < minWidth) throw Error('Invalid source');
+        render(results);
+        finishReportSource(run,key,true);
+      } catch (_) { fail(); }
+    }
+  }); } catch (_) { fail(); }
+}
+
 function updateReport() {
   const picker = document.getElementById('monthPicker');
-  if (!picker.value) return;
+  if (reportRun) clearTimeout(reportRun.timeout);
+  reportRun = null;
+  for (const [key,source] of Object.entries(reportSources)) reportCells(key === 'vehicle' ? OPPE11_VEHICLE_IDS : source.ids,'—');
+  renderCCTVCounts(['—','—','—'],'');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(picker.value)) { showReportProgress(); return; }
+  const run = reportRun = { key:picker.value, state:Object.fromEntries(Object.keys(reportSources).map(k => [k,'pending'])) };
+  run.timeout = setTimeout(() => Object.keys(run.state).forEach(k => finishReportSource(run,k,false)),45000);
+  showReportProgress();
 
   const parts = picker.value.split('-');
   const selectedDateObj = {
@@ -104,28 +171,25 @@ function updateReport() {
   }
 
   // ดึงข้อมูลจราจรมาลงตาราง
-  fetchTrafficData(selectedDateObj);
+  fetchTrafficData(selectedDateObj, run);
   
   // 🌟 เพิ่มบรรทัดนี้: ดึงข้อมูลเหตุการณ์ (เช่น บังคับล้อ) มาลงตาราง
-  fetchIncidentData(selectedDateObj);
-  fetchLostAndFoundData(selectedDateObj);
-  fetchCCTVData(selectedDateObj);
+  fetchIncidentData(selectedDateObj, run);
+  fetchLostAndFoundData(selectedDateObj, run);
+  fetchCCTVData(selectedDateObj, run);
   // 🌟 เพิ่มบรรทัดนี้: ดึงข้อมูลตรวจยานพาหนะ
-  fetchVehicleCheckData(selectedDateObj);
-  fetchFireExtinguisherData(selectedDateObj);
+  fetchVehicleCheckData(selectedDateObj, run);
+  fetchFireExtinguisherData(selectedDateObj, run);
 }
 
 // -------------------------------------------------------------
 // ดึงข้อมูลการจราจรและนำไปหยอดลงในตาราง (เพิ่มระบบเคลียร์แคช)
 // -------------------------------------------------------------
-function fetchTrafficData(selectedDateObj) {
+function fetchTrafficData(selectedDateObj, run) {
   // เพิ่มเวลาปัจจุบันต่อท้าย URL เพื่อบังคับให้เบราว์เซอร์ดึงข้อมูลใหม่ (ไม่ใช้แคชเก่า)
   const noCacheUrl = TRAFFIC_URL + "&t=" + new Date().getTime();
 
-  Papa.parse(noCacheUrl, {
-    download: true,
-    header: false, 
-    complete: function(results) {
+  reportLegacyCsv(run,'traffic',noCacheUrl,17, function(results) {
       const data = results.data;
       
       let td = {
@@ -166,7 +230,6 @@ function fetchTrafficData(selectedDateObj) {
       }
 
       renderTrafficToTable(td);
-    }
   });
 }
 
@@ -232,14 +295,11 @@ makeAllTablesEditable();
 // -------------------------------------------------------------
 // ดึงข้อมูลเหตุการณ์ต่างๆ (เช่น บังคับล้อ และเหตุความปลอดภัย)
 // -------------------------------------------------------------
-function fetchIncidentData(selectedDateObj) {
+function fetchIncidentData(selectedDateObj, run) {
   // INCIDENT_URL ถูกประกาศไว้ใน config.js แล้ว (gid=480256005)
   const noCacheUrl = INCIDENT_URL + "&t=" + new Date().getTime();
 
-  Papa.parse(noCacheUrl, {
-    download: true,
-    header: false, 
-    complete: function(results) {
+  reportLegacyCsv(run,'incident',noCacheUrl,15, function(results) {
       const data = results.data;
       
       // สร้างตัวแปรเก็บจำนวนของแต่ละเหตุการณ์
@@ -279,20 +339,16 @@ function fetchIncidentData(selectedDateObj) {
       if(document.getElementById('inc-work')) document.getElementById('inc-work').innerText = counts.work || 0;
       if(document.getElementById('inc-vehicle')) document.getElementById('inc-vehicle').innerText = counts.vehicle || 0;
       if(document.getElementById('inc-medical')) document.getElementById('inc-medical').innerText = counts.medical || 0;
-    }
   });
 }
 
 // -------------------------------------------------------------
 // ดึงข้อมูลแจ้งของหาย / เก็บของได้ จากอีกไฟล์ Sheet
 // -------------------------------------------------------------
-function fetchLostAndFoundData(selectedDateObj) {
+function fetchLostAndFoundData(selectedDateObj, run) {
   const noCacheUrl = LOST_FOUND_URL + "&t=" + new Date().getTime();
 
-  Papa.parse(noCacheUrl, {
-    download: true,
-    header: false, 
-    complete: function(results) {
+  reportLegacyCsv(run,'lost',noCacheUrl,3, function(results) {
       const data = results.data;
       
       let counts = {
@@ -325,7 +381,6 @@ function fetchLostAndFoundData(selectedDateObj) {
       if(document.getElementById('inc-lost')) document.getElementById('inc-lost').innerText = counts.lost || 0;
       if(document.getElementById('inc-found')) document.getElementById('inc-found').innerText = counts.found || 0;
       if(document.getElementById('inc-return')) document.getElementById('inc-return').innerText = counts.returnItem || 0;
-    }
   });
 }
 // -------------------------------------------------------------
@@ -343,7 +398,7 @@ function renderCCTVCounts(values, message) {
   if (note) { note.textContent = message; note.closest('tr').hidden = !message; }
 }
 
-async function fetchCCTVData(selectedDateObj) {
+async function fetchCCTVData(selectedDateObj, run) {
   const requestNo = ++cctvRequestSequence;
   if (cctvPendingRequest) cctvPendingRequest.abort();
   const controller = new AbortController();
@@ -360,12 +415,12 @@ async function fetchCCTVData(selectedDateObj) {
     if (!r || r.ok !== true || r.month !== month ||
         ![r.total,r.found,r.notFound,r.unclassified].every(n => Number.isSafeInteger(n) && n >= 0) ||
         r.total !== r.found + r.notFound + r.unclassified) throw Error('Invalid CCTV summary');
-    if (requestNo !== cctvRequestSequence) return;
+    if (requestNo !== cctvRequestSequence || !reportPending(run,'cctv')) return;
     renderCCTVCounts([r.total,r.found,r.notFound], r.unclassified ?
       'ไม่ระบุผลพบภาพ/ไม่พบภาพในต้นทาง ' + r.unclassified + ' เคส' : '');
+    finishReportSource(run,'cctv',true);
   } catch (_) {
-    if (requestNo === cctvRequestSequence) renderCCTVCounts(['—','—','—'],
-      'โหลดสรุป CCTV ไม่สำเร็จ กรุณาลองใหม่ก่อนใช้รายงาน');
+    if (requestNo === cctvRequestSequence) finishReportSource(run,'cctv',false);
   } finally {
     clearTimeout(timeout);
     if (requestNo === cctvRequestSequence) cctvPendingRequest = null;
@@ -520,29 +575,26 @@ function oppe11ParseInspectionCsv(url, onResult, onError) {
   });
 }
 
-function fetchVehicleCheckData(selectedDateObj) {
+function fetchVehicleCheckData(selectedDateObj, run) {
   const request = ++oppe11VehicleRequest;
   OPPE11_VEHICLE_IDS.forEach(id => oppe11SetEquipmentCell(id, OPPE11_EQUIPMENT_TEXT.loading));
   oppe11ParseInspectionCsv(VEHICLE_CHECK_URL, data => {
-    if (request !== oppe11VehicleRequest) return;
+    if (request !== oppe11VehicleRequest || !reportPending(run,'vehicle')) return;
     const values = oppe11MonthlyVehicleStatuses(data, selectedDateObj);
     Object.entries(values).forEach(([id, value]) => oppe11SetEquipmentCell(id, value));
-  }, () => {
-    if (request !== oppe11VehicleRequest) return;
-    OPPE11_VEHICLE_IDS.forEach(id => oppe11SetEquipmentCell(id, OPPE11_EQUIPMENT_TEXT.error));
-  });
+    finishReportSource(run,'vehicle',true);
+  }, () => finishReportSource(run,'vehicle',false));
 }
 
-function fetchFireExtinguisherData(selectedDateObj) {
+function fetchFireExtinguisherData(selectedDateObj, run) {
   const request = ++oppe11FireRequest, id = "status-fire-ext";
   oppe11SetEquipmentCell(id, OPPE11_EQUIPMENT_TEXT.loading);
   oppe11ParseInspectionCsv(FIRE_EXT_URL, data => {
-    if (request !== oppe11FireRequest) return;
+    if (request !== oppe11FireRequest || !reportPending(run,'fire')) return;
     const result = oppe11MonthlyExtinguisherStatus(data, selectedDateObj);
     const note = result.inspected ? "พร้อมใช้งาน " + result.ready + " จาก " + result.inspected +
       " ถังที่มีผลตรวจ (เกณฑ์เดิม: พร้อมใช้งานอย่างน้อย " + OPPE11_MIN_READY_EXTINGUISHERS + " ถัง)" : "";
     oppe11SetEquipmentCell(id, result.value, note);
-  }, () => {
-    if (request === oppe11FireRequest) oppe11SetEquipmentCell(id, OPPE11_EQUIPMENT_TEXT.error);
-  });
+    finishReportSource(run,'fire',true);
+  }, () => finishReportSource(run,'fire',false));
 }
