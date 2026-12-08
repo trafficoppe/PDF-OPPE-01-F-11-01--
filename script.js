@@ -331,49 +331,45 @@ function fetchLostAndFoundData(selectedDateObj) {
 // -------------------------------------------------------------
 // ดึงข้อมูลการขอดูกล้อง CCTV
 // -------------------------------------------------------------
-function fetchCCTVData(selectedDateObj) {
-  const noCacheUrl = CCTV_URL + "&t=" + new Date().getTime();
+let cctvRequestSequence = 0;
+let cctvPendingRequest = null;
 
-  Papa.parse(noCacheUrl, {
-    download: true,
-    header: false, 
-    complete: function(results) {
-      const data = results.data;
-      
-      let counts = {
-        total: 0,
-        found: 0,
-        notFound: 0
-      };
-
-      for (let i = 1; i < data.length; i++) { 
-        let row = data[i];
-        
-        // วันที่อยู่คอลัมน์ B (Index 1)
-        if (row && row[1]) {
-          let rowDateObj = parseDateString(row[1]); 
-          
-          if (rowDateObj && rowDateObj.month === selectedDateObj.month && rowDateObj.year === selectedDateObj.year) {
-            
-            // นับจำนวนเคสทั้งหมดที่เกิดขึ้นในเดือนนั้น
-            counts.total++; 
-            
-            // ผลการตรวจสอบอยู่คอลัมน์ AR (Index 43: A=0, B=1, ... AR=43)
-            let result = row[43] ? row[43].trim() : "";
-            
-            // 🌟 แก้ไขให้ตรงกับคำในชีตคือ "พบ" และ "ไม่พบ"
-            if (result === "พบ") counts.found++;
-            else if (result === "ไม่พบ") counts.notFound++;
-          }
-        }
-      }
-
-      // นำข้อมูลไปหยอดลงตาราง
-      if(document.getElementById('cctv-total')) document.getElementById('cctv-total').innerText = counts.total || 0;
-      if(document.getElementById('cctv-found')) document.getElementById('cctv-found').innerText = counts.found || 0;
-      if(document.getElementById('cctv-notfound')) document.getElementById('cctv-notfound').innerText = counts.notFound || 0;
-    }
+function renderCCTVCounts(values, message) {
+  ['cctv-total','cctv-found','cctv-notfound'].forEach((id, i) => {
+    const cell = document.getElementById(id);
+    if (cell) cell.textContent = String(values[i]);
   });
+  const note = document.getElementById('cctv-note');
+  if (note) { note.textContent = message; note.closest('tr').hidden = !message; }
+}
+
+async function fetchCCTVData(selectedDateObj) {
+  const requestNo = ++cctvRequestSequence;
+  if (cctvPendingRequest) cctvPendingRequest.abort();
+  const controller = new AbortController();
+  cctvPendingRequest = controller;
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  const month = selectedDateObj.year + '-' + String(selectedDateObj.month).padStart(2, '0');
+  renderCCTVCounts(['—','—','—'], 'กำลังโหลดสรุปข้อมูล CCTV…');
+  try {
+    const endpoint = new URL(CCTV_SUMMARY_URL);
+    endpoint.searchParams.set('month', month);
+    const response = await fetch(endpoint.toString(), {credentials:'omit',cache:'no-store',signal:controller.signal});
+    if (!response.ok) throw Error('CCTV unavailable');
+    const r = await response.json();
+    if (!r || r.ok !== true || r.month !== month ||
+        ![r.total,r.found,r.notFound,r.unclassified].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        r.total !== r.found + r.notFound + r.unclassified) throw Error('Invalid CCTV summary');
+    if (requestNo !== cctvRequestSequence) return;
+    renderCCTVCounts([r.total,r.found,r.notFound], r.unclassified ?
+      'ไม่ระบุผลพบภาพ/ไม่พบภาพในต้นทาง ' + r.unclassified + ' เคส' : '');
+  } catch (_) {
+    if (requestNo === cctvRequestSequence) renderCCTVCounts(['—','—','—'],
+      'โหลดสรุป CCTV ไม่สำเร็จ กรุณาลองใหม่ก่อนใช้รายงาน');
+  } finally {
+    clearTimeout(timeout);
+    if (requestNo === cctvRequestSequence) cctvPendingRequest = null;
+  }
 }
 // -------------------------------------------------------------
 // ดึงข้อมูลการตรวจสภาพยานพาหนะและอุปกรณ์ตามวันที่ตรวจจริง
