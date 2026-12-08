@@ -8,15 +8,24 @@
   <link rel="stylesheet" href="style.css">
   
   <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+  <style>
+    .report-print-warning { display: none; }
+    @media print {
+      .report-incomplete .page { display: none !important; }
+      .report-incomplete .report-print-warning { display: block !important; }
+    }
+  </style>
 </head>
-<body>
+<body class="report-incomplete">
   <div class="no-print toolbar">
     <label for="monthPicker">เลือกเดือนที่ต้องการดึงข้อมูล: </label>
     <input type="month" id="monthPicker" onchange="updateReport()" style="font-family: 'Sarabun'; font-size: 15px; padding: 5px 10px; border-radius: 4px; border: 1px solid #ccc; cursor: pointer;">
-    <button onclick="window.print()" class="print-btn">🖨️ พิมพ์ / บันทึกเป็น PDF</button>
+    <button id="report-print" type="button" onclick="printMonthlyReport()" class="print-btn" disabled>🖨️ พิมพ์ / บันทึกเป็น PDF</button>
+    <span id="report-load-status" role="status">กำลังโหลดข้อมูลของเดือนที่เลือก…</span>
   </div>
 
   <!-- ================= แผ่นที่ 1 ================= -->
+  <p class="report-print-warning">ยังพิมพ์รายงานไม่ได้ เนื่องจากข้อมูลของเดือนที่เลือกยังโหลดไม่ครบ กรุณากลับไปตรวจสอบบนหน้าเว็บ</p>
   <div class="page">
     
     <!-- ส่วนหัวเอกสาร (ข้อความอยู่ฝั่งขวาสุด ทุกบรรทัดชิดขอบขวา, โลโก้กลางชิดขอบบน) -->
@@ -264,6 +273,6 @@
   
 
   <script src="config.js?v=f1101-cctv-20261208"></script>
-  <script src="script.js?v=f1101-cctv-20261208"></script>
+  <script src="script.js?v=f1101-month-guard-20261208"></script>
 </body>
 </html>
