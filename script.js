@@ -376,152 +376,177 @@ function fetchCCTVData(selectedDateObj) {
   });
 }
 // -------------------------------------------------------------
-// ดึงข้อมูลการตรวจสภาพยานพาหนะ และ อุปกรณ์ต่างๆ (ดึงล่าสุด)
+// ดึงข้อมูลการตรวจสภาพยานพาหนะและอุปกรณ์ตามวันที่ตรวจจริง
 // -------------------------------------------------------------
-function fetchVehicleCheckData(selectedDateObj) {
-  const noCacheUrl = VEHICLE_CHECK_URL + "&t=" + new Date().getTime();
+const OPPE11_EQUIPMENT_TEXT = {
+  ready: "พร้อมใช้งาน", notReady: "ไม่พร้อมใช้งาน",
+  noData: "ไม่มีผลตรวจ", error: "โหลดข้อมูลไม่ได้", loading: "กำลังโหลดข้อมูล"
+};
+const OPPE11_EQUIPMENT_FIELDS = {
+  "eq-light": "checkBody", "eq-wheel": "checkTires", "eq-radio": "checkBrakes",
+  "eq-barrier": "checkLights", "eq-cone": "checkHorn", "eq-baton": "checkFluids",
+  "eq-firstaid": "checkBattery"
+};
+const OPPE11_VEHICLE_FIELDS = [
+  ["status-golf8", "รถกอล์ฟEVT8ที่นั่ง"], ["status-golfmed", "รถกอล์ฟEVTพยาบาล"], ["status-moto1", "1กฮ1385นฐ"],
+  ["status-moto2", "1กฮ1384นฐ"], ["status-moto3", "1กฮ1383นฐ"]
+];
+const OPPE11_TRAFFIC_UNIT = "งานจราจรและความปลอดภัย";
+const OPPE11_MIN_READY_EXTINGUISHERS = 15; // เกณฑ์เดิมของรายงาน
+const OPPE11_VEHICLE_IDS = OPPE11_VEHICLE_FIELDS.map(x => x[0]).concat(Object.keys(OPPE11_EQUIPMENT_FIELDS), ["eq-aed", "eq-board"]);
+let oppe11VehicleRequest = 0;
+let oppe11FireRequest = 0;
 
-  Papa.parse(noCacheUrl, {
-    download: true,
-    header: false, 
-    complete: function(results) {
-      const data = results.data;
-      
-      // ตัวแปรเก็บสถานะยานพาหนะ
-      let vehicleStatus = { golf8: "", golfmed: "", moto1: "", moto2: "", moto3: "" };
-      
-      // ตัวแปรเก็บสถานะอุปกรณ์
-      let eqStatus = { light: "", wheel: "", radio: "", barrier: "", cone: "", baton: "", firstaid: "", aed: "", board: "" };
+function oppe11InspectionDate(value) {
+  const text = String(value ?? "").trim().replace(/[๐-๙]/g, digit => String("๐๑๒๓๔๕๖๗๘๙".indexOf(digit)));
+  const m = text.match(/^(\d{1,4})([/-])(\d{1,2})\2(\d{1,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?(?:Z|[+-]\d{2}:?\d{2})?$/);
+  if (!m || (m[1].length !== 4 && m[4].length !== 4)) return null;
+  let year = Number(m[1].length === 4 ? m[1] : m[4]);
+  if (year >= 2400) year -= 543;
+  const month = Number(m[3]), day = Number(m[1].length === 4 ? m[4] : m[1]);
+  const hour = Number(m[5] || 0), minute = Number(m[6] || 0), second = Number(m[7] || 0);
+  const utc = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day ||
+      hour > 23 || minute > 59 || second > 59) return null;
+  return { year, month, key: utc.getTime() };
+}
 
-      // ฟังก์ชันช่วยแปลงข้อความเป็น พร้อมใช้งาน / ไม่พร้อมใช้งาน
-      const getStatusText = (text) => {
-        if (!text) return "";
-        if (text.includes("ชำรุด") || text.includes("ไม่พร้อม")) return "ไม่พร้อมใช้งาน";
-        if (text.includes("ปกติ") || text.includes("พร้อม")) return "พร้อมใช้งาน";
-        return ""; 
-      };
+function oppe11InspectionSortKey(inspection, recorded, order, selected) {
+  // ใช้เวลาในคอลัมน์ A เฉพาะระเบียนเก่าที่ไม่เคยเก็บวันที่ตรวจจริง
+  const entryDate = oppe11InspectionDate(recorded);
+  const inspectionDate = String(inspection ?? "").trim() ? oppe11InspectionDate(inspection) : entryDate;
+  if (!inspectionDate || inspectionDate.year !== selected.year || inspectionDate.month !== selected.month) return null;
+  return [inspectionDate.key, entryDate?.key ?? -Infinity, order];
+}
 
-      // วนลูปจากล่างขึ้นบนเพื่อเอาข้อมูลล่าสุด
-      for (let i = data.length - 1; i >= 1; i--) { 
-        let row = data[i];
-        
-        if (row && row[0]) {
-          let rowDateObj = parseDateString(row[0]); 
-          
-          if (rowDateObj && rowDateObj.month === selectedDateObj.month && rowDateObj.year === selectedDateObj.year) {
-            
-            let vehicleName = row[3] ? row[3].replace(/\s+/g, '') : ""; // คอลัมน์ D
-            let rawStatus = row[13] ? row[13].trim() : ""; // คอลัมน์ N (สถานะรวม)
-            let displayStatus = getStatusText(rawStatus);
+function oppe11IsLater(a, b) {
+  if (!b) return true;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
+}
 
-            // ==========================================
-            // 1. หมวดหมู่: ยานพาหนะ
-            // ==========================================
-            if (vehicleName.includes("8ที่นั่ง") && vehicleStatus.golf8 === "") vehicleStatus.golf8 = displayStatus;
-            else if (vehicleName.includes("พยาบาล") && vehicleStatus.golfmed === "") vehicleStatus.golfmed = displayStatus;
-            else if (vehicleName.includes("1กฮ1385นฐ") && vehicleStatus.moto1 === "") vehicleStatus.moto1 = displayStatus;
-            else if (vehicleName.includes("1กฮ1384นฐ") && vehicleStatus.moto2 === "") vehicleStatus.moto2 = displayStatus;
-            else if (vehicleName.includes("1กฮ1383นฐ") && vehicleStatus.moto3 === "") vehicleStatus.moto3 = displayStatus;
+function oppe11StatusText(value) {
+  const item = String(value ?? "").trim().replace(/^(?:ไฟฉุกเฉิน|ที่ล็อคล้อ|วิทยุสื่อสาร|แผง(?:กั้น)?|กรวยยาง|กระบองไฟ|ชุดปฐมพยาบาล|AED|บอร์ด)(?:\s*[:：]\s*)/i, "");
+  if (/^(?:ไม่\s*พร้อม|ไม่\s*ปกติ|ชำรุด|มีชำรุด)/.test(item)) return OPPE11_EQUIPMENT_TEXT.notReady;
+  if (/^(?:พร้อม(?:ใช้งาน)?|ปกติ)(?:$|[\s:：-])/.test(item)) return OPPE11_EQUIPMENT_TEXT.ready;
+  return "";
+}
 
-            // ==========================================
-            // 2. หมวดหมู่: อุปกรณ์ (ตรวจอุปกรณ์จราจรและฉุกเฉิน)
-            // ==========================================
-            else if (vehicleName.includes("ตรวจอุปกรณ์จราจรและฉุกเฉิน")) {
-                // คอลัมน์ F ถึง L
-                if (eqStatus.light === "") eqStatus.light = getStatusText(row[5]);
-                if (eqStatus.wheel === "") eqStatus.wheel = getStatusText(row[6]);
-                if (eqStatus.radio === "") eqStatus.radio = getStatusText(row[7]);
-                if (eqStatus.barrier === "") eqStatus.barrier = getStatusText(row[8]);
-                if (eqStatus.cone === "") eqStatus.cone = getStatusText(row[9]);
-                if (eqStatus.baton === "") eqStatus.baton = getStatusText(row[10]);
-                if (eqStatus.firstaid === "") eqStatus.firstaid = getStatusText(row[11]);
-                
-                // คอลัมน์ M (Index 12) มีทั้ง AED และ บอร์ด คั่นด้วย "/"
-                let m_col = row[12] ? row[12] : "";
-                if (eqStatus.aed === "" || eqStatus.board === "") {
-                    let parts = m_col.split('/');
-                    if (parts.length >= 2) {
-                        if (eqStatus.aed === "") eqStatus.aed = getStatusText(parts[0]);
-                        if (eqStatus.board === "") eqStatus.board = getStatusText(parts[1]);
-                    } else {
-                        // กรณีไม่ได้พิมพ์ "/" คั่น ให้เช็กข้อความรวมไปเลย
-                        if (eqStatus.aed === "") eqStatus.aed = getStatusText(m_col);
-                        if (eqStatus.board === "") eqStatus.board = getStatusText(m_col);
-                    }
-                }
-            }
-          }
-        }
+function oppe11EquipmentColumns(data, required) {
+  if (!Array.isArray(data?.[0])) throw new Error("Missing inspection headers");
+  const header = data[0].map(v => String(v ?? "").replace(/^\uFEFF/, "").trim());
+  return Object.fromEntries(required.map(name => {
+    const index = header.indexOf(name);
+    if (index < 0 || index !== header.lastIndexOf(name)) throw new Error("Invalid inspection column: " + name);
+    return [name, index];
+  }));
+}
+
+function oppe11SetEquipmentCell(id, value, note = "") {
+  const target = document.getElementById(id);
+  if (target) {
+    target.innerText = value;
+    target.title = note;
+  }
+}
+
+function oppe11MonthlyVehicleStatuses(data, selected) {
+  const c = oppe11EquipmentColumns(data, ["timestamp", "department", "inspectDate", "vehiclePlate", "finalStatus", "checkEngine", ...Object.values(OPPE11_EQUIPMENT_FIELDS)]);
+  const latest = {};
+  function add(id, raw, sortKey) {
+    const value = oppe11StatusText(raw);
+    if (value && oppe11IsLater(sortKey, latest[id]?.sortKey)) latest[id] = { value, sortKey };
+  }
+  data.slice(1).forEach((row, order) => {
+    if (!Array.isArray(row)) return;
+    const department = String(row[c.department] ?? "").trim();
+    const key = oppe11InspectionSortKey(row[c.inspectDate], row[c.timestamp], order, selected);
+    if (!key) return;
+    const vehicle = String(row[c.vehiclePlate] ?? "").replace(/\s+/g, "");
+    if (vehicle.includes("ตรวจอุปกรณ์จราจรและฉุกเฉิน")) {
+      if (department !== "อุปกรณ์ความปลอดภัย" && department !== OPPE11_TRAFFIC_UNIT) return;
+      for (const [id, field] of Object.entries(OPPE11_EQUIPMENT_FIELDS)) add(id, row[c[field]], key);
+      const combined = String(row[c.checkEngine] ?? "");
+      const pair = combined.split("/");
+      if (pair.length >= 2) {
+        add("eq-aed", pair[0], key);
+        add("eq-board", pair[1], key);
+      } else if (/^\s*AED\s*[:：]/i.test(combined)) add("eq-aed", combined, key);
+      else if (/^\s*บอร์ด\s*[:：]/.test(combined)) add("eq-board", combined, key);
+      else {
+        add("eq-aed", combined, key);
+        add("eq-board", combined, key);
       }
-
-      // หยอดสถานะยานพาหนะลงตาราง
-      if(document.getElementById('status-golf8')) document.getElementById('status-golf8').innerText = vehicleStatus.golf8;
-      if(document.getElementById('status-golfmed')) document.getElementById('status-golfmed').innerText = vehicleStatus.golfmed;
-      if(document.getElementById('status-moto1')) document.getElementById('status-moto1').innerText = vehicleStatus.moto1;
-      if(document.getElementById('status-moto2')) document.getElementById('status-moto2').innerText = vehicleStatus.moto2;
-      if(document.getElementById('status-moto3')) document.getElementById('status-moto3').innerText = vehicleStatus.moto3;
-
-      // หยอดสถานะอุปกรณ์ลงตาราง
-      if(document.getElementById('eq-light')) document.getElementById('eq-light').innerText = eqStatus.light;
-      if(document.getElementById('eq-wheel')) document.getElementById('eq-wheel').innerText = eqStatus.wheel;
-      if(document.getElementById('eq-radio')) document.getElementById('eq-radio').innerText = eqStatus.radio;
-      if(document.getElementById('eq-barrier')) document.getElementById('eq-barrier').innerText = eqStatus.barrier;
-      if(document.getElementById('eq-cone')) document.getElementById('eq-cone').innerText = eqStatus.cone;
-      if(document.getElementById('eq-baton')) document.getElementById('eq-baton').innerText = eqStatus.baton;
-      if(document.getElementById('eq-firstaid')) document.getElementById('eq-firstaid').innerText = eqStatus.firstaid;
-      if(document.getElementById('eq-aed')) document.getElementById('eq-aed').innerText = eqStatus.aed;
-      if(document.getElementById('eq-board')) document.getElementById('eq-board').innerText = eqStatus.board;
+    } else if (department === OPPE11_TRAFFIC_UNIT) {
+      const id = OPPE11_VEHICLE_FIELDS.find(([, label]) => vehicle.includes(label))?.[0];
+      if (id) add(id, row[c.finalStatus], key);
     }
+  });
+  return Object.fromEntries(OPPE11_VEHICLE_IDS.map(id => [id, latest[id]?.value ?? OPPE11_EQUIPMENT_TEXT.noData]));
+}
+
+function oppe11MonthlyExtinguisherStatus(data, selected) {
+  const c = oppe11EquipmentColumns(data, ["Column 1", "วันที่ตรวจ", "หน่วยงาน", "เลขที่ถัง", "รหัสครุภัณฑ์", "สรุปผล"]);
+  const latest = new Map();
+  const assetKey = value => {
+    const key = String(value ?? "").replace(/\s+/g, "").trim();
+    return !key || /^[-–—]+$/.test(key) ? "" : key;
+  };
+  data.slice(1).forEach((row, order) => {
+    if (!Array.isArray(row) || String(row[c["หน่วยงาน"]] ?? "").trim() !== OPPE11_TRAFFIC_UNIT) return;
+    const key = oppe11InspectionSortKey(row[c["วันที่ตรวจ"]], row[c["Column 1"]], order, selected);
+    const asset = assetKey(row[c["รหัสครุภัณฑ์"]]) || assetKey(row[c["เลขที่ถัง"]]);
+    if (!key || !asset || !oppe11IsLater(key, latest.get(asset)?.key)) return;
+    latest.set(asset, { key, status: oppe11StatusText(row[c["สรุปผล"]]) });
+  });
+  const results = [...latest.values()].map(x => x.status).filter(Boolean);
+  const ready = results.filter(x => x === OPPE11_EQUIPMENT_TEXT.ready).length;
+  return {
+    ready, inspected: results.length,
+    value: !results.length ? OPPE11_EQUIPMENT_TEXT.noData :
+      ready >= OPPE11_MIN_READY_EXTINGUISHERS ? OPPE11_EQUIPMENT_TEXT.ready : OPPE11_EQUIPMENT_TEXT.notReady
+  };
+}
+
+function oppe11ParseInspectionCsv(url, onResult, onError) {
+  Papa.parse(url + "&t=" + Date.now(), {
+    download: true, header: false, skipEmptyLines: "greedy",
+    complete(results) {
+      if (results?.meta?.aborted || results?.errors?.length || !Array.isArray(results?.data)) {
+        onError();
+        return;
+      }
+      try { onResult(results.data); } catch (_) { onError(); }
+    },
+    error: onError
   });
 }
 
-// -------------------------------------------------------------
-// ดึงข้อมูลการตรวจถังดับเพลิง (มากกว่า 15 ถัง = พร้อมใช้งาน)
-// -------------------------------------------------------------
+function fetchVehicleCheckData(selectedDateObj) {
+  const request = ++oppe11VehicleRequest;
+  OPPE11_VEHICLE_IDS.forEach(id => oppe11SetEquipmentCell(id, OPPE11_EQUIPMENT_TEXT.loading));
+  oppe11ParseInspectionCsv(VEHICLE_CHECK_URL, data => {
+    if (request !== oppe11VehicleRequest) return;
+    const values = oppe11MonthlyVehicleStatuses(data, selectedDateObj);
+    Object.entries(values).forEach(([id, value]) => oppe11SetEquipmentCell(id, value));
+  }, () => {
+    if (request !== oppe11VehicleRequest) return;
+    OPPE11_VEHICLE_IDS.forEach(id => oppe11SetEquipmentCell(id, OPPE11_EQUIPMENT_TEXT.error));
+  });
+}
+
 function fetchFireExtinguisherData(selectedDateObj) {
-  const noCacheUrl = FIRE_EXT_URL + "&t=" + new Date().getTime();
-
-  Papa.parse(noCacheUrl, {
-    download: true,
-    header: false, 
-    complete: function(results) {
-      const data = results.data;
-      
-      let passCount = 0; // ตัวนับจำนวนถังที่พร้อมใช้งาน
-
-      for (let i = 1; i < data.length; i++) { 
-        let row = data[i];
-        
-        // วันที่อยู่คอลัมน์ A (Index 0)
-        if (row && row[0]) {
-          let rowDateObj = parseDateString(row[0]); 
-          
-          if (rowDateObj && rowDateObj.month === selectedDateObj.month && rowDateObj.year === selectedDateObj.year) {
-            
-            // สมมติว่าสถานะสรุปผลการตรวจอยู่ที่คอลัมน์ M (Index 12) ของชีตถังดับเพลิง
-            // จากภาพตัวอย่างคอลัมน์ M คือ "สรุปผล" (คุณสามารถเปลี่ยน Index 12 ให้ตรงกับคอลัมน์ "สรุปผล" จริงๆ ของชีตได้ครับ)
-            let finalStatus = row[12] ? row[12].trim() : "";
-            
-            // เช็กว่าสถานะมีคำว่า "ปกติ" หรือไม่
-            if (finalStatus.includes("ปกติ")) {
-              passCount++;
-            }
-          }
-        }
-      }
-
-      // ประมวลผลตามเงื่อนไข: ปกติ 15 ถังขึ้นไป = พร้อมใช้งาน
-      let displayStatus = "";
-      if (passCount >= 15) {
-         displayStatus = "พร้อมใช้งาน";
-      } else {
-         displayStatus = "ไม่พร้อมใช้งาน";
-      }
-
-      // นำผลลัพธ์ไปแสดงบนหน้าเว็บ
-      if(document.getElementById('status-fire-ext')) {
-         document.getElementById('status-fire-ext').innerText = displayStatus;
-      }
-    }
+  const request = ++oppe11FireRequest, id = "status-fire-ext";
+  oppe11SetEquipmentCell(id, OPPE11_EQUIPMENT_TEXT.loading);
+  oppe11ParseInspectionCsv(FIRE_EXT_URL, data => {
+    if (request !== oppe11FireRequest) return;
+    const result = oppe11MonthlyExtinguisherStatus(data, selectedDateObj);
+    const note = result.inspected ? "พร้อมใช้งาน " + result.ready + " จาก " + result.inspected +
+      " ถังที่มีผลตรวจ (เกณฑ์เดิม: พร้อมใช้งานอย่างน้อย " + OPPE11_MIN_READY_EXTINGUISHERS + " ถัง)" : "";
+    oppe11SetEquipmentCell(id, result.value, note);
+  }, () => {
+    if (request === oppe11FireRequest) oppe11SetEquipmentCell(id, OPPE11_EQUIPMENT_TEXT.error);
   });
 }
